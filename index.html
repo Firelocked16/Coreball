@@ -63,6 +63,14 @@
       background: #000;
       color: #fff;
     }
+    .btn.danger {
+      border-color: #e74c3c;
+      color: #e74c3c;
+    }
+    .btn.danger.confirm {
+      background: #e74c3c;
+      color: #fff;
+    }
     .btn:active {
       transform: scale(0.97);
     }
@@ -113,29 +121,21 @@
   </style>
 </head>
 <body>
-
-  <!-- Main Menu -->
   <div id="menu" class="overlay">
     <div class="logo">aa</div>
     <button id="play-btn" class="btn primary">PLAY</button>
     <button id="all-btn" class="btn">ALL MODE</button>
+    <button id="reset-btn" class="btn danger">RESET</button>
   </div>
-
-  <!-- All Mode Level Select -->
   <div id="all-screen" class="overlay hidden">
     <div id="level-grid" class="grid-wrap"></div>
     <button id="back-btn" class="btn">BACK</button>
   </div>
-
-  <!-- In-Game Menu Trigger -->
   <button id="menu-btn" class="hidden">MENU</button>
-
   <canvas id="c"></canvas>
-
 <script>
 const STORAGE_KEY = 'aa_zero_delay_save_v1';
 const TOTAL_ALL_LEVELS = 100;
-
 const c = document.getElementById('c');
 const ctx = c.getContext('2d');
 const menuEl = document.getElementById('menu');
@@ -144,9 +144,8 @@ const levelGridEl = document.getElementById('level-grid');
 const menuBtn = document.getElementById('menu-btn');
 const playBtn = document.getElementById('play-btn');
 const allBtn = document.getElementById('all-btn');
+const resetBtn = document.getElementById('reset-btn');
 const backBtn = document.getElementById('back-btn');
-
-// Load / Save Progress
 function loadSave() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -160,16 +159,12 @@ function loadSave() {
   } catch (e) {}
   return { currentLevel: 1, highestLevel: 1 };
 }
-
 function writeSave() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(saveData));
   } catch (e) {}
 }
-
 let saveData = loadSave();
-
-// Canvas setup
 let W, H, cx, cy;
 function resize() {
   const dpr = window.devicePixelRatio || 1;
@@ -185,23 +180,28 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
-
 const CORE_R = 42;
 const PIN_LEN = 130;
 const BALL_R = 11;
-
 let level = saveData.currentLevel;
-let mode = 'menu'; // 'menu', 'all_select', 'play', 'win', 'lose'
+let mode = 'menu';
 let angle = 0;
 let pins = [];
 let queue = 0;
 let bg = '#fff';
 let transitionTimer = null;
-
+let resetConfirmTimer = null;
+let awaitingResetConfirm = false;
+function clearResetState() {
+  awaitingResetConfirm = false;
+  clearTimeout(resetConfirmTimer);
+  resetBtn.textContent = 'RESET';
+  resetBtn.classList.remove('confirm');
+}
 function updateMenuUI() {
   playBtn.textContent = saveData.currentLevel > 1 ? `PLAY (${saveData.currentLevel})` : 'PLAY';
+  clearResetState();
 }
-
 function showMenu() {
   clearTimeout(transitionTimer);
   mode = 'menu';
@@ -211,14 +211,13 @@ function showMenu() {
   allScreenEl.classList.add('hidden');
   menuBtn.classList.add('hidden');
 }
-
 function showAllMode() {
   clearTimeout(transitionTimer);
+  clearResetState();
   mode = 'all_select';
   menuEl.classList.add('hidden');
   allScreenEl.classList.remove('hidden');
   menuBtn.classList.add('hidden');
-
   const maxDisplay = Math.max(TOTAL_ALL_LEVELS, saveData.highestLevel + 25);
   levelGridEl.innerHTML = '';
   for (let i = 1; i <= maxDisplay; i++) {
@@ -229,29 +228,22 @@ function showAllMode() {
     levelGridEl.appendChild(cell);
   }
 }
-
 function startLevel(n) {
   clearTimeout(transitionTimer);
+  clearResetState();
   level = n;
   mode = 'play';
   bg = '#fff';
   pins = [];
-
   menuEl.classList.add('hidden');
   allScreenEl.classList.add('hidden');
   menuBtn.classList.remove('hidden');
-
-  // No cap + slower scaling: +1 pre-placed pin every 8 levels
   const pre = 1 + Math.floor((n - 1) / 8);
   for (let i = 0; i < pre; i++) {
     pins.push((i * Math.PI * 2) / pre);
   }
-
-  // No cap + slower scaling: +1 queued ball every 5 levels
   queue = 5 + Math.floor((n - 1) / 5);
 }
-
-// No speed cap + slower speed growth per level
 function getSpeed(n, t) {
   const base = 0.0014 + (n - 1) * 0.000018;
   if (n >= 10 && n % 5 === 0) {
@@ -262,15 +254,11 @@ function getSpeed(n, t) {
   }
   return base;
 }
-
 function fire() {
   if (mode !== 'play' || queue <= 0) return;
-
-  // Instantaneous 0-delay, 0-travel-time snap at bottom (PI / 2)
   const hitAngle = (Math.PI / 2 - angle) % (Math.PI * 2);
   const nx = Math.cos(hitAngle) * PIN_LEN;
   const ny = Math.sin(hitAngle) * PIN_LEN;
-
   let crash = false;
   for (let i = 0; i < pins.length; i++) {
     const px = Math.cos(pins[i]) * PIN_LEN;
@@ -280,10 +268,8 @@ function fire() {
       break;
     }
   }
-
   pins.push(hitAngle);
   queue--;
-
   if (crash) {
     mode = 'lose';
     bg = '#e74c3c';
@@ -291,28 +277,37 @@ function fire() {
   } else if (queue === 0) {
     mode = 'win';
     bg = '#2ecc71';
-
     const nextLvl = level + 1;
     saveData.currentLevel = nextLvl;
     if (nextLvl > saveData.highestLevel) {
       saveData.highestLevel = nextLvl;
     }
     writeSave();
-
     transitionTimer = setTimeout(() => startLevel(nextLvl), 600);
   }
 }
-
-// Button & Keyboard controls
 playBtn.addEventListener('click', () => startLevel(saveData.currentLevel));
 allBtn.addEventListener('click', showAllMode);
 backBtn.addEventListener('click', showMenu);
 menuBtn.addEventListener('click', showMenu);
-
+resetBtn.addEventListener('click', () => {
+  if (!awaitingResetConfirm) {
+    awaitingResetConfirm = true;
+    resetBtn.textContent = 'CONFIRM?';
+    resetBtn.classList.add('confirm');
+    resetConfirmTimer = setTimeout(clearResetState, 3000);
+  } else {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (e) {}
+    saveData = { currentLevel: 1, highestLevel: 1 };
+    level = 1;
+    updateMenuUI();
+  }
+});
 c.addEventListener('pointerdown', e => {
   if (e.button === 0 || e.pointerType === 'touch') fire();
 });
-
 window.addEventListener('keydown', e => {
   if (mode === 'play' && e.code === 'Space' && !e.repeat) {
     e.preventDefault();
@@ -321,49 +316,39 @@ window.addEventListener('keydown', e => {
     showMenu();
   }
 });
-
 let last = performance.now();
 function frame(now) {
   const dt = now - last;
   last = now;
-
   if (mode === 'play') {
     angle = (angle + getSpeed(level, now) * dt) % (Math.PI * 2);
   }
-
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
-
   if (mode === 'play' || mode === 'win' || mode === 'lose') {
     ctx.strokeStyle = '#000';
     ctx.fillStyle = '#000';
     ctx.lineWidth = 2;
-
     for (let i = 0; i < pins.length; i++) {
       const a = pins[i] + angle;
       const x = cx + Math.cos(a) * PIN_LEN;
       const y = cy + Math.sin(a) * PIN_LEN;
-
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(x, y);
       ctx.stroke();
-
       ctx.beginPath();
       ctx.arc(x, y, BALL_R, 0, Math.PI * 2);
       ctx.fill();
     }
-
     ctx.beginPath();
     ctx.arc(cx, cy, CORE_R, 0, Math.PI * 2);
     ctx.fill();
-
     ctx.fillStyle = bg;
     ctx.font = 'bold 26px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(level, cx, cy + 1);
-
     const startY = cy + PIN_LEN + 48;
     for (let i = 0; i < Math.min(queue, 5); i++) {
       const y = startY + i * 28;
@@ -371,16 +356,13 @@ function frame(now) {
       ctx.arc(cx, y, BALL_R, 0, Math.PI * 2);
       ctx.fillStyle = '#000';
       ctx.fill();
-
       ctx.fillStyle = bg;
       ctx.font = 'bold 11px Arial, sans-serif';
       ctx.fillText(queue - i, cx, y + 0.5);
     }
   }
-
   requestAnimationFrame(frame);
 }
-
 updateMenuUI();
 requestAnimationFrame(frame);
 </script>
