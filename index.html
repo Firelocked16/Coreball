@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>aa</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #fff;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas {
+      display: block;
+      margin: 0 auto;
+    }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+
+let W, H, cx, cy;
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  c.width = W * dpr;
+  c.height = H * dpr;
+  c.style.width = W + 'px';
+  c.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx = W / 2;
+  cy = H * 0.38;
+}
+window.addEventListener('resize', resize);
+resize();
+
+const CORE_R = 42;
+const PIN_LEN = 130;
+const BALL_R = 11;
+
+let level = 1;
+let angle = 0;
+let pins = [];
+let queue = 0;
+let state = 'play'; // 'play', 'win', 'lose'
+let bg = '#fff';
+
+function loadLevel(n) {
+  level = n;
+  state = 'play';
+  bg = '#fff';
+  pins = [];
+
+  const pre = Math.min(2 + Math.floor(n * 0.7), 12);
+  for (let i = 0; i < pre; i++) {
+    pins.push((i * Math.PI * 2) / pre);
+  }
+  queue = 5 + n * 2;
+}
+
+function getSpeed(n, t) {
+  const base = 0.0018 + Math.min(n * 0.00015, 0.0022);
+  if (n % 3 === 0) return base * (1 + 0.5 * Math.sin(t * 0.003));
+  if (n % 4 === 0) return Math.sin(t * 0.0018) >= 0 ? base : -base;
+  return base;
+}
+
+function fire() {
+  if (state !== 'play' || queue <= 0) return;
+
+  // Instant snap at bottom (PI / 2)
+  const hitAngle = (Math.PI / 2 - angle) % (Math.PI * 2);
+  const nx = Math.cos(hitAngle) * PIN_LEN;
+  const ny = Math.sin(hitAngle) * PIN_LEN;
+
+  let crash = false;
+  for (let i = 0; i < pins.length; i++) {
+    const px = Math.cos(pins[i]) * PIN_LEN;
+    const py = Math.sin(pins[i]) * PIN_LEN;
+    if (Math.hypot(nx - px, ny - py) < BALL_R * 2 - 1.5) {
+      crash = true;
+      break;
+    }
+  }
+
+  pins.push(hitAngle);
+  queue--;
+
+  if (crash) {
+    state = 'lose';
+    bg = '#e74c3c';
+    setTimeout(() => loadLevel(level), 650);
+  } else if (queue === 0) {
+    state = 'win';
+    bg = '#2ecc71';
+    setTimeout(() => loadLevel(level + 1), 650);
+  }
+}
+
+window.addEventListener('pointerdown', e => {
+  if (e.button === 0 || e.pointerType === 'touch') fire();
+});
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space' && !e.repeat) {
+    e.preventDefault();
+    fire();
+  }
+});
+
+let last = performance.now();
+function frame(now) {
+  const dt = now - last;
+  last = now;
+
+  if (state === 'play') {
+    angle = (angle + getSpeed(level, now) * dt) % (Math.PI * 2);
+  }
+
+  // Hard background fill
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Pins
+  ctx.strokeStyle = '#000';
+  ctx.fillStyle = '#000';
+  ctx.lineWidth = 2;
+
+  for (let i = 0; i < pins.length; i++) {
+    const a = pins[i] + angle;
+    const x = cx + Math.cos(a) * PIN_LEN;
+    const y = cy + Math.sin(a) * PIN_LEN;
+
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, BALL_R, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Center circle
+  ctx.beginPath();
+  ctx.arc(cx, cy, CORE_R, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Level number
+  ctx.fillStyle = bg;
+  ctx.font = 'bold 26px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(level, cx, cy + 1);
+
+  // Bottom queue
+  const startY = cy + PIN_LEN + 48;
+  for (let i = 0; i < Math.min(queue, 5); i++) {
+    const y = startY + i * 28;
+    ctx.beginPath();
+    ctx.arc(cx, y, BALL_R, 0, Math.PI * 2);
+    ctx.fillStyle = '#000';
+    ctx.fill();
+
+    ctx.fillStyle = bg;
+    ctx.font = 'bold 11px Arial, sans-serif';
+    ctx.fillText(queue - i, cx, y + 0.5);
+  }
+
+  requestAnimationFrame(frame);
+}
+
+loadLevel(1);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
